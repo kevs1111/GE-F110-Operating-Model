@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="description" content="Interactive 3D model of the GE F110-GE-129 afterburning turbofan (F-16C) driven by a calibrated Brayton cycle model.">
 <style>[hidden]{display:none!important}body{margin:0}</style>
@@ -298,9 +299,21 @@ select{background:var(--panel-solid);border:1px solid var(--line-strong);color:v
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+},
+"integrity": {
+  "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js": "sha384-61S/Nu32S3E5+n+KpCOTb2eRYps6fVKm+9Gz1QBvSePFthb46f063Aa/qe/lykFZ",
+  "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js": "sha384-qlO/ZugKPxAQUAvTlQoo0QECzxJIJySZmCF/DHdb2Xn/hHndFwX/vfUAC9Hbk6LP",
+  "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/environments/RoomEnvironment.js": "sha384-ZGqh+dJjt6z9NHsWYYt+TPDFj8y+2If7naI6a6AkkyNZyH51CVS3HTWFh0njp4k6",
+  "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/renderers/CSS2DRenderer.js": "sha384-oxPlnJSeUCYU9W3RMQswb4S/vFd4Bhxuy1Ffx0V2KJakWeb6n1gaqUtSE9Ic/F72",
+  "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/geometries/RoundedBoxGeometry.js": "sha384-S52/WAm3DaIIFna675h5dmavqea/akLlPFtPdnzgWWhnz+/nMqR6PPsSXPOd8Gpw"
 } }
 </script>
-<script type="module">
+<script>
+// Replace the loading text with a reason if the model never starts.
+function f110Fail(msg) { var el = document.getElementById('loading'); if (el) el.textContent = msg; }
+window.addEventListener('error', function () { f110Fail('The engine model could not start. This browser may not support WebGL.'); });
+</script>
+<script type="module" onerror="f110Fail('Could not load three.js from the CDN. Check your connection and reload.')">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -308,6 +321,7 @@ import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const $ = s => document.querySelector(s);
+const $c = (() => { const m = new Map(); return s => m.get(s) || (m.set(s, $(s)), m.get(s)); })();   // for elements that are never replaced
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -391,7 +405,9 @@ function evalEngine(n2, ab, lit, noz) {
 // throttle (0..100) schedule: OFF <5, IDLE 10, MIL 70, AB detent 72, MAX 100
 const thrToN2 = t => t < 5 ? 0 : t <= 10 ? 70 : t <= 70 ? 70 + 28 * Math.pow((t - 10) / 60, 0.85) : N2_MIL;
 const thrToAB = t => t < 72 ? 0 : 0.12 + 0.88 * (t - 72) / 28;
-const abZone = t => t < 72 ? 0 : Math.min(5, Math.floor((t - 72) / 28 * 5) + 1);
+const zoneOf = ab => ab <= 0 ? 0 : Math.min(5, Math.max(1, Math.ceil(ab * 5 - 0.0001)));   // AB fraction -> zones lit
+const abZone = t => zoneOf(thrToAB(t));
+const abZoneEnd = k => 72 + 28 * (0.2 * k - 0.12) / 0.88;                                    // throttle where zone k+1 lights
 
 /* engine dynamic state */
 const E = { thr: 10, phase: 'RUN', lit: true, n2: 70, n1: 100 * Math.pow(70 / N2_MIL, 1.6), ab: 0, abDelay: 0,
@@ -1278,7 +1294,7 @@ function updateParticles(dt) {
   pU.uOpacity.value = clamp(flowFrac * 5, 0, 1) * (UI.sys === 'all' ? 0.5 : 0.07);
   const spd = (0.12 + 1.15 * Math.pow(flowFrac, 0.55)) * UI.anim;
   plumeEnd = NZ.xE + 1.2 + 2.6 * E.ab + 0.8 * flowFrac;
-  const logPmax = Math.log(34 * AMB.P / AMB.P);
+  const logPmax = Math.log(34);
   const vMax = 3.0 + 2.2 * E.ab;
   for (let i = 0; i < NP; i++) {
     const p = PS[i];
@@ -1397,7 +1413,7 @@ const PARTS = {
   igvActuator: { n: 'Fan IGV actuator', d: 'Positions the fan inlet guide vanes.', s: {} },
   hydLine: { n: 'Actuation line', d: 'High-pressure servo fuel from the MFC to the variable-geometry and nozzle actuators.', s: {} },
 };
-const abZoneLit = () => E.ab <= 0 ? 0 : Math.min(5, Math.max(1, Math.ceil(E.ab * 5 - 0.0001)));
+const abZoneLit = () => zoneOf(E.ab);
 
 /* ============================================================
    10. SYSTEMS ISOLATION
@@ -1469,7 +1485,7 @@ function pick(ev) {
 function isVisibleDeep(o) { while (o) { if (!o.visible) return false; o = o.parent; } return true; }
 function setEmissive(m, on) {
   if (!m) return;
-  const mt = m.material;
+  const mt = m.userData.mat0 || m.material;   // mat0: the part's own material, even while it is ghosted
   if (mt && mt.isMeshStandardMaterial && mt !== ghostMat) { mt.userData.hl = on; }
 }
 function partTitle(m) {
@@ -1494,12 +1510,13 @@ canvas.addEventListener('pointermove', e => {
   else { tip.hidden = true; canvas.style.cursor = ''; }
 });
 canvas.addEventListener('pointerleave', () => { $('#tip').hidden = true; if (hoverMesh !== selMesh) setEmissive(hoverMesh, false); hoverMesh = null; });
+function closeCard() { $c('#card').hidden = true; setEmissive(selMesh, false); selMesh = null; }
 function showCard(m) {
   const card = $('#card');
   if (!m) { card.hidden = true; return; }
   const key = m.userData.part, P0 = PARTS[key] || { n: key, d: '', s: {} };
   const mk = moduleOf(m); const [mn, mc] = MODNAME[mk] || MODNAME.ext;
-  const sysList = m.userData.sys.filter(s => s !== 'spools' || true).map(s => SYSTEMS.find(x => x.id === s)).filter(Boolean);
+  const sysList = m.userData.sys.map(s => SYSTEMS.find(x => x.id === s)).filter(Boolean);
   const specs = Object.entries(P0.s || {}).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
   card.innerHTML = `<button class="x" aria-label="Close">×</button>
     <span class="chip" style="--c:#${new THREE.Color(mc).getHexString()}">${mn}</span>
@@ -1509,13 +1526,13 @@ function showCard(m) {
     ${specs ? `<dl>${specs}</dl>` : ''}
     ${sysList.length ? `<div class="row" style="justify-content:flex-start;flex-wrap:wrap">${sysList.map(s => `<button class="btn" data-iso="${s.id}" style="border-color:${s.color}">Isolate ${s.name.toLowerCase()}</button>`).join('')}</div>` : ''}`;
   card.hidden = false;
-  card.querySelector('.x').onclick = () => { card.hidden = true; setEmissive(selMesh, false); selMesh = null; };
+  card.querySelector('.x').onclick = closeCard;
   card.querySelectorAll('[data-iso]').forEach(b => b.onclick = () => applySystem(b.dataset.iso));
   card.dataset.part = key; card.dataset.stage = m.userData.stage ?? '';
   updateCardLive();
 }
 function updateCardLive() {
-  const card = $('#card'); if (card.hidden) return;
+  const card = $c('#card'); if (card.hidden) return;
   const P0 = PARTS[card.dataset.part]; const el = $('#cardLive');
   if (!el) return;
   el.textContent = P0 && P0.live ? P0.live(+card.dataset.stage || undefined) : '';
@@ -1527,7 +1544,7 @@ function updateCardLive() {
    ============================================================ */
 // throttle
 const track_ = $('#thrTrack'), handle = $('#thrHandle');
-const THR_MARKS = [[0, 'OFF', 'major'], [10, 'IDLE', 'major'], [70, 'MIL', 'major'], [72, 'AB', 'ab'], [77.6, 'Z1', 'ab'], [83.2, 'Z2', 'ab'], [88.8, 'Z3', 'ab'], [94.4, 'Z4', 'ab'], [100, 'MAX', 'ab major']];
+const THR_MARKS = [[0, 'OFF', 'major'], [10, 'IDLE', 'major'], [70, 'MIL', 'major'], [72, 'AB', 'ab'], ...[1, 2, 3, 4].map(k => [abZoneEnd(k), 'Z' + k, 'ab']), [100, 'MAX', 'ab major']];
 for (const [v, l, c] of THR_MARKS) {
   const d = document.createElement('div'); d.className = 'thr-mark ' + c; d.style.top = (100 - v) + '%';
   d.innerHTML = `<span>${l}</span>`; track_.appendChild(d);
@@ -1553,7 +1570,7 @@ let dragging = false;
 function thrFromEvent(e) { const r = track_.getBoundingClientRect(); return 100 - ((e.clientY - r.top) / r.height) * 100; }
 track_.addEventListener('pointerdown', e => { dragging = true; track_.setPointerCapture(e.pointerId); setThrottle(thrFromEvent(e)); handle.focus(); });
 track_.addEventListener('pointermove', e => { if (dragging) setThrottle(thrFromEvent(e)); });
-track_.addEventListener('pointerup', () => { dragging = false; });
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) track_.addEventListener(ev, () => { dragging = false; });
 handle.addEventListener('keydown', e => {
   if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { setThrottle(E.thr + (e.shiftKey ? 10 : 2), false); e.preventDefault(); e.stopPropagation(); }
   if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { setThrottle(E.thr - (e.shiftKey ? 10 : 2), false); e.preventDefault(); e.stopPropagation(); }
@@ -1631,8 +1648,8 @@ if (!narrow()) { $('#left').classList.add('open'); $('#right').classList.add('op
 else { $('#tglLeft').setAttribute('aria-pressed', 'false'); $('#tglRight').setAttribute('aria-pressed', 'false'); }
 // keyboard
 window.addEventListener('keydown', e => {
-  if (e.target.matches('input,select,textarea')) return;
-  const k = e.key.toLowerCase();
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches('input,select,textarea')) return;
+  const k = (e.key || '').toLowerCase();
   if (e.key === 'ArrowUp') { setThrottle(E.thr + 2, false); e.preventDefault(); }
   else if (e.key === 'ArrowDown') { setThrottle(E.thr - 2, false); e.preventDefault(); }
   else if (k === 'i') setThrottle(10);
@@ -1642,7 +1659,7 @@ window.addEventListener('keydown', e => {
   else if (k === 'e') UI.explodeTarget = UI.explode > 0.5 ? 0 : 1;
   else if (k === 'c') { const order = ['none', 'quarter', 'top', 'front', 'slice']; setSection(order[(order.indexOf(CLIP.mode) + 1) % order.length]); }
   else if (/^[0-7]$/.test(k)) applySystem(SYSTEMS[+k].id);
-  else if (k === 'escape') { $('#card').hidden = true; }
+  else if (k === 'escape') closeCard();
 });
 
 /* ============================================================
@@ -1687,7 +1704,7 @@ const gOIL = dial('#gOIL', { min: 0, max: 100, major: 20, minor: 10, a0: -210 * 
 // thrust curve (steady state)
 const CURVE = []; for (let t = 10; t <= 100; t += 1) CURVE.push([t, steadyAt(t).F / LBF]);
 function drawCurve() {
-  const cv = $('#curve'), ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
+  const cv = $c('#curve'), ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
   const pl = 64, pr = 12, pt = 14, pb = 40;
   const X = t => pl + (t - 0) / 100 * (W - pl - pr), Y = f => pt + (1 - f / 32000) * (H - pt - pb);
   ctx.clearRect(0, 0, W, H);
@@ -1727,7 +1744,7 @@ function updateStations() {
 }
 function updateReadouts() {
   const c = E.c, F = c.F / LBF;
-  const set = (id, html, title) => { const el = $(id); el.innerHTML = html; if (title) el.title = title; };
+  const set = (id, html, title) => { const el = $c(id); el.innerHTML = html; if (title) el.title = title; };
   set('#pThrust', `${f0(F)} <small>lbf</small>`, `${(c.F / 1000).toFixed(1)} kN`);
   set('#pN1', `${E.n1.toFixed(1)}<small>%</small>`); set('#pN2', `${E.n2.toFixed(1)}<small>%</small>`);
   set('#pW', `${f0(c.W * LB_S)} <small>lb/s</small>`, `${c.W.toFixed(1)} kg/s`);
@@ -1737,9 +1754,9 @@ function updateReadouts() {
   set('#pWf', `${f0(c.Wf * PPH)} <small>pph</small>`, `${(c.Wf * 3600).toFixed(0)} kg/h`);
   set('#pWfab', `${f0(c.Wfab * PPH)} <small>pph</small>`, `${(c.Wfab * 3600).toFixed(0)} kg/h`);
   set('#pV9', `${f0(c.V9 * 3.2808)} <small>ft/s</small>`, `${c.V9.toFixed(0)} m/s`);
-  $('#ffNum').innerHTML = `${f0(Math.round(E.wfDisp / 10) * 10)} <small>PPH</small>`;
+  $c('#ffNum').innerHTML = `${f0(Math.round(E.wfDisp / 10) * 10)} <small>PPH</small>`;
   // state pill
-  const pill = $('#statePill');
+  const pill = $c('#statePill');
   let txt, cls;
   if (E.phase === 'OFF') { txt = E.n2 > 1 ? `SHUTDOWN · ${E.n2.toFixed(0)}%` : 'ENGINE OFF'; cls = 'off'; }
   else if (E.phase === 'START') { txt = E.lit ? `LIGHT-OFF · ACCEL ${E.n2.toFixed(0)}%` : `JFS MOTORING · ${E.n2.toFixed(0)}%`; cls = 'start'; }
@@ -1748,7 +1765,7 @@ function updateReadouts() {
   else if (E.thr <= 10.5) { txt = 'RUNNING · IDLE'; cls = 'run'; }
   else { txt = `PART POWER · ${E.thr.toFixed(0)}%`; cls = 'run'; }
   pill.textContent = txt; pill.className = 'pill ' + cls;
-  if (!$('#sysinfo').hidden) { const S = SYSTEMS.find(s => s.id === UI.sys); const el = $('#sysVals'); if (el && S.vals) el.innerHTML = S.vals(); }
+  if (!$c('#sysinfo').hidden) { const S = SYSTEMS.find(s => s.id === UI.sys); const el = $('#sysVals'); if (el && S.vals) el.innerHTML = S.vals(); }
   updateCardLive();
 }
 
@@ -1817,7 +1834,7 @@ applySystem('all');
 let last = performance.now(), uiT = 0, gaugeT = 0;
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const dt = clamp((now - last) / 1000, 0, 0.05); last = now;
   if (!window.__F110?.paused) tick(dt);
   requestAnimationFrame(frame);
 }
@@ -1831,13 +1848,13 @@ function tick(dt) {
   if (UI.explodeTarget !== null) {
     UI.explode += (UI.explodeTarget - UI.explode) * Math.min(1, dt * 3.2);
     if (Math.abs(UI.explode - UI.explodeTarget) < 0.002) { UI.explode = UI.explodeTarget; UI.explodeTarget = null; }
-    $('#explode').value = UI.explode;
+    $c('#explode').value = UI.explode;
   }
   const ex = UI.explode, exE = ex * ex * (3 - 2 * ex);
   for (const g of Object.values(M)) g.position.copy(g.userData.offset).multiplyScalar(exE);
   for (const m of partMeshes) if (m.userData.casing) m.position.y = m.userData.base.y + (UI.radial ? exE * 0.75 : 0);
   M.ext.visible = ex < 0.15;
-  $('#labels').classList.toggle('compact', ex < 0.3);
+  $c('#labels').classList.toggle('compact', ex < 0.3);
   for (const t of tubes) if (t.parent === M.ext) t.visible = ex < 0.15;
 
   // rotors
@@ -1854,7 +1871,7 @@ function tick(dt) {
   GRP.oil.u.speed.value = GRP.scav.u.speed.value = 0.2 + 1.6 * E.n2 / 100; GRP.oil.u.flow.value = GRP.scav.u.flow.value = clamp(E.oil / 20, 0, 1);
   GRP.bleed.u.speed.value = GRP.cool.u.speed.value = 0.3 + 2 * E.c.P3 / (31 * AMB.P); GRP.bleed.u.flow.value = GRP.cool.u.flow.value = clamp(E.n2 / 40, 0, 1);
   GRP.ctrl.u.speed.value = 1.2; GRP.ctrl.u.flow.value = E.n2 > 10 || E.phase !== 'OFF' ? 1 : 0.15;
-  GRP.hyd.u.speed.value = 0.6 + Math.min(3, Math.abs(E.noz - (E._nozPrev ?? E.noz)) / dt * 0.05); GRP.hyd.u.flow.value = E.n2 > 20 ? 1 : 0; E._nozPrev = E.noz;
+  GRP.hyd.u.speed.value = 0.6 + Math.min(3, Math.abs(E.noz - (E._nozPrev ?? E.noz)) / Math.max(dt, 1e-3) * 0.05); GRP.hyd.u.flow.value = E.n2 > 20 ? 1 : 0; E._nozPrev = E.noz;
 
   // flames, glow, plume
   const lit = E.lit, wfFrac = clamp(E.c.Wf / 1.7, 0, 1.1);

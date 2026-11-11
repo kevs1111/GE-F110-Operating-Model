@@ -49,7 +49,7 @@ Engine for the F-16C Block 50/70 (also used in the F-15K/SG/EX and the F-2). The
 ## Model cycle calibration (derived values, not published)
 - Airflow ∝ n⁴, fan PR = 1 + 2.3·n^4.5, OPR = 1 + 29.7·n⁵, where n = N2/N2_MIL
 - Fan efficiency 0.86, HPC efficiency 0.85, combustor efficiency 0.99, LHV 43 MJ/kg
-- Rotor inlet T41 includes about 20% cooling-air dilution. This makes MIL FTIT (T4.5) come out near 935 °C.
+- Rotor inlet T41 includes about 20% cooling-air dilution. This makes MIL FTIT (T4.5) come out near 945 °C.
 - Mixed-flow augmentor. Max AB T7 is about 2,050 K.
 - A8 is computed from the choked-flow requirement. NOZ POS maps area 0.22 m² → 0% and 0.62 m² → 100%. This gives about 10% at MIL and about 60% at max AB.
 - Thrust is calibrated to 17,155 lbf at MIL and 29,500 lbf at max AB.
